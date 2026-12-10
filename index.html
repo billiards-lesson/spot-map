@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0b6e4f" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>마이 스팟 지도</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-192.png" />
+<link rel="apple-touch-startup-image" href="splash.jpg" />
+<link rel="icon" href="icon-192.png" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  :root {
+    --green: #0b6e4f;
+    --green-bright: #10b981;
+    --bg: #0f1115;
+    --panel: rgba(23, 26, 33, 0.96);
+    --card: #1d222c;
+    --border: #2a3140;
+    --text: #eef2f6;
+    --muted: #9aa6b2;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Noto Sans KR", Roboto, sans-serif;
+  }
+
+  /* ---- 배민 스타일 풀스크린 로딩 스플래시 ---- */
+  #app-splash {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: #0f1115;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    transition: opacity 0.45s ease, visibility 0.45s ease;
+  }
+  #app-splash.hide {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  #app-splash .splash-bg {
+    position: absolute;
+    inset: -20px;
+    background: url('splash.jpg') center/cover no-repeat;
+    filter: blur(22px) brightness(0.45);
+    transform: scale(1.08);
+  }
+  #app-splash .splash-photo {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    max-width: 480px;
+    object-fit: cover;
+    object-position: center 20%;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+  }
+  #app-splash .splash-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background: linear-gradient(to top, rgba(10, 12, 16, 0.85) 0%, rgba(10, 12, 16, 0.15) 35%, transparent 65%);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    padding: 0 24px calc(38px + env(safe-area-inset-bottom));
+    text-align: center;
+  }
+  #app-splash .splash-title {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: #fff;
+    text-shadow: 0 2px 12px rgba(0,0,0,0.6);
+  }
+  #app-splash .splash-sub {
+    margin-top: 8px;
+    font-size: 13px;
+    color: rgba(255,255,255,0.82);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid rgba(255,255,255,0.35);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---- 지도 ---- */
+  #map { position: absolute; inset: 0; z-index: 1; }
+  .leaflet-control-attribution { font-size: 10px !important; opacity: 0.7; }
+
+  /* ---- 상단 플로팅 패널 ---- */
+  .panel {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    top: calc(10px + env(safe-area-inset-top));
+    z-index: 1000;
+    background: var(--panel);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 10px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+    max-width: 560px;
+  }
+  .row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    position: relative;
+    margin-bottom: 8px;
+  }
+  .row:last-child { margin-bottom: 0; }
+  input, button {
+    font-size: 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: #0e1117;
+    color: var(--text);
+    padding: 9px 11px;
+    font-family: inherit;
+  }
+  input { flex: 1; min-width: 0; }
+  input:focus { outline: none; border-color: var(--green-bright); }
+  button {
+    background: var(--green);
+    border: none;
+    color: #fff;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  button.ghost {
+    background: #222834;
+    color: var(--text);
+    font-weight: 600;
+    border: 1px solid var(--border);
+  }
+  button.active-pick {
+    background: #d97706;
+    color: #fff;
+    border-color: #f59e0b;
+  }
+  button:active { opacity: 0.82; }
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 10px;
+    min-width: 38px;
+    height: 38px;
+  }
+
+  /* 자동완성 드롭다운 */
+  .ac-results {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 1200;
+    background: #0e1117;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    max-height: 240px;
+    overflow-y: auto;
+    display: none;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.65);
+  }
+  .ac-results.show { display: block; }
+  .ac-item {
+    padding: 10px 12px;
+    cursor: pointer;
+    border-bottom: 1px solid #1b202a;
+  }
+  .ac-item:last-child { border-bottom: none; }
+  .ac-item:hover, .ac-item.sel { background: #1a2332; }
+  .ac-item .nm { font-size: 14px; font-weight: 600; }
+  .ac-item .ad { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+  /* 반경 필터 칩 */
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    flex: 1;
+  }
+  .chip {
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    background: #1f2532;
+    color: #cbd5e1;
+    border: 1px solid var(--border);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .chip.active {
+    background: var(--green);
+    color: #fff;
+    border-color: var(--green-bright);
+  }
+
+  /* 하단 상태 / 버튼 줄 */
+  .meta-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: #143329;
+    color: #6ee7b7;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 12px;
+  }
+  .badge.local {
+    background: #332714;
+    color: #fcd34d;
+  }
+  .action-links {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .pill-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    background: #222834;
+    color: var(--text);
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 12px;
+    border: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .pill-link.primary {
+    background: var(--green);
+    border-color: var(--green-bright);
+    color: #fff;
+  }
+
+  /* ---- 커스텀 핀 ---- */
+  .spot-pin {
+    width: 28px;
+    height: 28px;
+    border-radius: 50% 50% 50% 0;
+    background: #0b6e4f;
+    border: 2.5px solid #fff;
+    transform: rotate(-45deg);
+    box-shadow: 0 3px 10px rgba(0,0,0,0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .spot-pin.selected {
+    background: #e11d48;
+    width: 34px;
+    height: 34px;
+  }
+  .spot-pin span {
+    transform: rotate(45deg);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 800;
+  }
+  .ref-pin {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #2563eb;
+    border: 3px solid #fff;
+    box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.25);
+  }
+
+  /* ---- 하단 바텀시트 (상세 메모 & 목록) ---- */
+  .sheet {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    z-index: 1050;
+    max-width: 560px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: 0 -4px 32px rgba(0, 0, 0, 0.55);
+    display: flex;
+    flex-direction: column;
+    max-height: 70dvh;
+    overflow: hidden;
+    transition: transform 0.22s ease, opacity 0.22s ease;
+  }
+  .sheet.hidden {
+    display: none;
+  }
+  .sheet-head {
+    padding: 14px 16px 10px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .sheet-title {
+    font-size: 18px;
+    font-weight: 800;
+    line-height: 1.3;
+    margin: 0;
+  }
+  .sheet-sub {
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--muted);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .dist-tag {
+    background: #172554;
+    color: #93c5fd;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-weight: 700;
+    font-size: 12px;
+  }
+  .sheet-body {
+    padding: 14px 16px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .memo-box {
+    background: #11151d;
+    border: 1px solid #242b38;
+    border-radius: 12px;
+    padding: 14px;
+    font-size: 15px;
+    line-height: 1.72;
+    color: #e2e8f0;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .sheet-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+  }
+  .sheet-actions a, .sheet-actions button {
+    flex: 1;
+    min-width: 90px;
+    text-align: center;
+    text-decoration: none;
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 13.5px;
+    font-weight: 700;
+  }
+  .list-item {
+    padding: 12px 4px;
+    border-bottom: 1px solid #232936;
+    cursor: pointer;
+  }
+  .list-item:last-child { border-bottom: none; }
+  .list-item:active { background: #1e2430; }
+  .list-item-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 15px;
+  }
+  .list-item-addr {
+    font-size: 12.5px;
+    color: var(--muted);
+    margin-top: 3px;
+  }
+  .list-item-memo {
+    font-size: 13px;
+    color: #cbd5e1;
+    margin-top: 5px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  /* 플로팅 하단 요약 바 (시트 닫혀있을 때) */
+  .mini-bar {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    z-index: 1000;
+    max-width: 560px;
+    display: flex;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .mini-bar > * { pointer-events: auto; }
+  .mini-pill {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 10px 16px;
+    font-size: 13.5px;
+    font-weight: 700;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    text-decoration: none;
+  }
+
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 84px;
+    transform: translateX(-50%);
+    z-index: 2000;
+    background: rgba(15, 23, 42, 0.95);
+    border: 1px solid var(--border);
+    color: #fff;
+    padding: 9px 16px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<!-- 1. 배민 스타일 로딩 스플래시 화면 -->
+<div id="app-splash" aria-hidden="true">
+  <div class="splash-bg"></div>
+  <img class="splash-photo" src="splash.jpg" alt="로딩 이미지" />
+  <div class="splash-overlay">
+    <div class="splash-title" id="splashTitle">마이 스팟 지도</div>
+    <div class="splash-sub"><span class="spinner"></span><span>지도를 불러오고 있어요...</span></div>
+  </div>
+</div>
+
+<!-- 2. 지도 본체 -->
+<div id="map"></div>
+
+<!-- 3. 상단 검색 및 반경 필터 패널 -->
+<div class="panel">
+  <div class="row">
+    <input id="refBox" placeholder="기준 위치 검색 (예: 남산, 서울시청)" autocomplete="off" />
+    <button class="ghost icon-btn" id="gpsBtn" title="내 현재 위치로 기준 설정">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/>
+        <circle cx="12" cy="12" r="7"/>
+        <line x1="12" y1="1.5" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22.5"/>
+        <line x1="1.5" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22.5" y2="12"/>
+      </svg>
+    </button>
+    <button class="ghost icon-btn" id="pickRefBtn" title="지도에서 기준 위치 직접 찍기">📍</button>
+    <div class="ac-results" id="acRef"></div>
+  </div>
+
+  <div class="row">
+    <div class="chips" id="radiusChips">
+      <button class="chip active" data-km="0">전체</button>
+      <button class="chip" data-km="1">1km</button>
+      <button class="chip" data-km="3">3km</button>
+      <button class="chip" data-km="5">5km</button>
+      <button class="chip" data-km="10">10km</button>
+      <button class="chip" data-km="20">20km</button>
+      <button class="chip" data-km="50">50km</button>
+    </div>
+  </div>
+
+  <div class="row">
+    <input id="filterInput" placeholder="등록된 장소·주소·내용 검색..." autocomplete="off" />
+  </div>
+
+  <div class="meta-bar">
+    <span id="countBadge" class="badge">0개 표시</span>
+    <div class="action-links">
+      <button id="installBtn" class="pill-link primary" style="display:none;">📲 앱 설치</button>
+      <button id="openListBtn" class="pill-link">📋 목록</button>
+      <a href="upload.html" class="pill-link">📤 파일 업로드·관리</a>
+    </div>
+  </div>
+</div>
+
+<!-- 4. 미니 하단 바 -->
+<div class="mini-bar" id="miniBar">
+  <button class="mini-pill" id="fitAllBtn">🗺️ 전체 보기</button>
+  <button class="mini-pill" id="iosInstallHintBtn" style="display:none;">📲 홈 화면에 추가</button>
+</div>
+
+<!-- 5. 장소 상세 바텀시트 (반페이지 분량 메모 포함) -->
+<div class="sheet hidden" id="detailSheet">
+  <div class="sheet-head">
+    <div>
+      <h2 class="sheet-title" id="detTitle">-</h2>
+      <div class="sheet-sub">
+        <span class="dist-tag" id="detDist" style="display:none;"></span>
+        <span id="detAddr">-</span>
+      </div>
+    </div>
+    <button class="ghost icon-btn" id="detClose" aria-label="닫기">✕</button>
+  </div>
+  <div class="sheet-body">
+    <div class="memo-box" id="detMemo"></div>
+    <div class="sheet-actions">
+      <button class="ghost" id="detCopyAddr">📋 주소 복사</button>
+      <a id="detNaver" href="#" target="_blank" rel="noopener" style="background:#03c75a;color:#fff;">네이버지도</a>
+      <a id="detKakao" href="#" target="_blank" rel="noopener" style="background:#fee500;color:#191919;">카카오맵</a>
+      <a id="detEdit" href="upload.html" class="ghost" style="background:#222834;color:#fff;border:1px solid #2a3140;">✏️ 수정</a>
+    </div>
+  </div>
+</div>
+
+<!-- 6. 필터된 장소 목록 바텀시트 -->
+<div class="sheet hidden" id="listSheet">
+  <div class="sheet-head">
+    <div>
+      <h2 class="sheet-title" id="listTitle">등록된 장소 목록</h2>
+      <div class="sheet-sub" id="listSub">거리순으로 정렬됩니다</div>
+    </div>
+    <button class="ghost icon-btn" id="listClose" aria-label="닫기">✕</button>
+  </div>
+  <div class="sheet-body" id="listBody"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="firebase-config.js"></script>
+<script src="shared.js"></script>
+<script>
+(function () {
+  const { getConfig, escHtml, haversineMeters, formatDistance, loadKakao, searchPlace, SpotStore } = window.SpotShared;
+  const cfg = getConfig();
+  document.title = cfg.appName;
+  document.getElementById('splashTitle').textContent = cfg.appName;
+
+  // ---- 스플래시 제어 (최소 1.4초 표시 후 데이터 준비 시 부드럽게 페이드아웃) ----
+  const splashEl = document.getElementById('app-splash');
+  const splashStart = Date.now();
+  let dataLoaded = false;
+  function hideSplashIfReady() {
+    if (!dataLoaded) return;
+    const elapsed = Date.now() - splashStart;
+    const wait = Math.max(0, 1400 - elapsed);
+    setTimeout(() => splashEl.classList.add('hide'), wait);
+  }
+  setTimeout(() => { dataLoaded = true; hideSplashIfReady(); }, 2800); // 안전 타임아웃
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._tm);
+    t._tm = setTimeout(() => t.classList.remove('show'), 2300);
+  }
+
+  // ---- 지도 초기화 ----
+  const DEFAULT_CENTER = [37.5512, 126.9882]; // 남산 기본 중심
+  const map = L.map('map', { zoomControl: false }).setView(DEFAULT_CENTER, 11);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap'
+  }).addTo(map);
+  L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+  const markerLayer = L.layerGroup().addTo(map);
+  let refPoint = DEFAULT_CENTER.slice();
+  let refLabel = '남산 주변(기본)';
+  let radiusKm = 0; // 0 = 전체
+  let searchQuery = '';
+  let selectedId = null;
+  let pickingRef = false;
+  let refMarker = null;
+  let radiusCircle = null;
+  let allSpots = [];
+
+  function updateRefVisuals() {
+    if (refMarker) map.removeLayer(refMarker);
+    if (radiusCircle) map.removeLayer(radiusCircle);
+
+    refMarker = L.marker(refPoint, {
+      icon: L.divIcon({ className: '', html: '<div class="ref-pin"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }),
+      zIndexOffset: 500
+    }).addTo(map).bindTooltip('기준 위치: ' + refLabel, { direction: 'top' });
+
+    if (radiusKm > 0) {
+      radiusCircle = L.circle(refPoint, {
+        radius: radiusKm * 1000,
+        color: '#10b981',
+        weight: 2,
+        fillColor: '#10b981',
+        fillOpacity: 0.1
+      }).addTo(map);
+    }
+  }
+
+  function getFilteredSpots() {
+    const q = searchQuery.trim().toLowerCase();
+    return allSpots
+      .map((s) => ({
+        ...s,
+        _dist: haversineMeters(refPoint, [s.lat, s.lng])
+      }))
+      .filter((s) => {
+        if (radiusKm > 0 && s._dist > radiusKm * 1000) return false;
+        if (q) {
+          const hay = `${s.title} ${s.address} ${s.memo} ${s.category || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => a._dist - b._dist);
+  }
+
+  function renderMarkers(fitView = false) {
+    markerLayer.clearLayers();
+    const filtered = getFilteredSpots();
+
+    const badge = document.getElementById('countBadge');
+    const modeLabel = SpotStore.mode === 'firebase' ? '공용 연동' : '미리보기';
+    badge.className = 'badge' + (SpotStore.mode === 'firebase' ? '' : ' local');
+    badge.textContent = radiusKm > 0
+      ? `${modeLabel} · 반경 ${radiusKm}km 내 ${filtered.length}/${allSpots.length}개`
+      : `${modeLabel} · ${filtered.length}개 표시`;
+
+    const bounds = [];
+    filtered.forEach((spot, idx) => {
+      const isSel = spot.id === selectedId;
+      const icon = L.divIcon({
+        className: '',
+        html: `<div class="spot-pin${isSel ? ' selected' : ''}"><span>${idx + 1}</span></div>`,
+        iconSize: isSel ? [34, 34] : [28, 28],
+        iconAnchor: isSel ? [17, 34] : [14, 28]
+      });
+      const m = L.marker([spot.lat, spot.lng], { icon }).addTo(markerLayer);
+      m.on('click', () => openDetail(spot));
+      bounds.push([spot.lat, spot.lng]);
+    });
+
+    if (fitView) {
+      if (radiusKm > 0 && radiusCircle) {
+        map.fitBounds(radiusCircle.getBounds(), { padding: [36, 36], maxZoom: 15 });
+      } else if (bounds.length === 1) {
+        map.setView(bounds[0], 14);
+      } else if (bounds.length > 1) {
+        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
+      }
+    }
+
+    if (!document.getElementById('listSheet').classList.contains('hidden')) {
+      renderListSheet(filtered);
+    }
+  }
+
+  // ---- 상세 바텀시트 ----
+  const detailSheet = document.getElementById('detailSheet');
+  const listSheet = document.getElementById('listSheet');
+  const miniBar = document.getElementById('miniBar');
+
+  function closeSheets() {
+    detailSheet.classList.add('hidden');
+    listSheet.classList.add('hidden');
+    miniBar.style.display = 'flex';
+  }
+
+  function openDetail(spot) {
+    selectedId = spot.id;
+    renderMarkers(false);
+    listSheet.classList.add('hidden');
+    miniBar.style.display = 'none';
+
+    const dist = haversineMeters(refPoint, [spot.lat, spot.lng]);
+    document.getElementById('detTitle').textContent = spot.title || '이름 없음';
+    const distEl = document.getElementById('detDist');
+    distEl.textContent = formatDistance(dist);
+    distEl.style.display = 'inline-block';
+    document.getElementById('detAddr').textContent = spot.address || `${spot.lat.toFixed(5)}, ${spot.lng.toFixed(5)}`;
+    document.getElementById('detMemo').textContent = spot.memo || '(등록된 상세 내용이 없습니다)';
+
+    const qName = encodeURIComponent(spot.title || spot.address || '목적지');
+    document.getElementById('detNaver').href = `https://map.naver.com/v5/search/${encodeURIComponent(spot.address || spot.title || '')}`;
+    document.getElementById('detKakao').href = `https://map.kakao.com/link/to/${qName},${spot.lat},${spot.lng}`;
+    document.getElementById('detEdit').href = `upload.html?edit=${encodeURIComponent(spot.id)}`;
+
+    document.getElementById('detCopyAddr').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(spot.address || `${spot.lat},${spot.lng}`);
+        showToast('주소가 복사되었습니다.');
+      } catch (_) {
+        showToast('복사에 실패했습니다.');
+      }
+    };
+
+    detailSheet.classList.remove('hidden');
+    map.panTo([spot.lat, spot.lng], { animate: true });
+  }
+
+  function renderListSheet(filtered) {
+    document.getElementById('listTitle').textContent =
+      radiusKm > 0 ? `반경 ${radiusKm}km 내 장소 (${filtered.length}개)` : `전체 장소 (${filtered.length}개)`;
+    document.getElementById('listSub').textContent = `기준: ${refLabel} · 거리순 정렬`;
+
+    const body = document.getElementById('listBody');
+    if (!filtered.length) {
+      body.innerHTML = '<div style="padding:24px 8px;text-align:center;color:#9aa6b2;">조건에 맞는 장소가 없습니다.<br/>반경을 넓히거나 파일을 업로드해 주세요.</div>';
+      return;
+    }
+
+    body.innerHTML = filtered
+      .map((s, idx) => `
+        <div class="list-item" data-id="${escHtml(s.id)}">
+          <div class="list-item-top">
+            <span>${idx + 1}. ${escHtml(s.title)}</span>
+            <span class="dist-tag">${formatDistance(s._dist)}</span>
+          </div>
+          <div class="list-item-addr">${escHtml(s.address || '')}</div>
+          ${s.memo ? `<div class="list-item-memo">${escHtml(s.memo)}</div>` : ''}
+        </div>
+      `)
+      .join('');
+
+    body.querySelectorAll('.list-item').forEach((el) => {
+      el.addEventListener('click', () => {
+        const found = allSpots.find((x) => x.id === el.dataset.id);
+        if (found) openDetail(found);
+      });
+    });
+  }
+
+  document.getElementById('detClose').onclick = () => {
+    selectedId = null;
+    closeSheets();
+    renderMarkers(false);
+  };
+  document.getElementById('listClose').onclick = closeSheets;
+  document.getElementById('openListBtn').onclick = () => {
+    detailSheet.classList.add('hidden');
+    miniBar.style.display = 'none';
+    renderListSheet(getFilteredSpots());
+    listSheet.classList.remove('hidden');
+  };
+  document.getElementById('fitAllBtn').onclick = () => {
+    document.querySelectorAll('#radiusChips .chip').forEach((c) => c.classList.toggle('active', c.dataset.km === '0'));
+    radiusKm = 0;
+    renderMarkers(true);
+  };
+
+  // ---- 반경 칩 클릭 ----
+  document.querySelectorAll('#radiusChips .chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#radiusChips .chip').forEach((c) => c.classList.remove('active'));
+      btn.classList.add('active');
+      radiusKm = Number(btn.dataset.km) || 0;
+      updateRefVisuals();
+      renderMarkers(true);
+      if (radiusKm > 0) {
+        showToast(`${refLabel} 기준 반경 ${radiusKm}km 필터 적용`);
+      }
+    });
+  });
+
+  // ---- 키워드 필터 ----
+  document.getElementById('filterInput').addEventListener('input', (e) => {
+    searchQuery = e.target.value;
+    renderMarkers(false);
+  });
+
+  // ---- 기준 위치 GPS & 지도 찍기 & 검색 자동완성 ----
+  document.getElementById('gpsBtn').onclick = () => {
+    if (!navigator.geolocation) {
+      showToast('이 브라우저에서 위치 기능을 지원하지 않습니다.');
+      return;
+    }
+    showToast('현재 위치를 확인하는 중...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        refPoint = [pos.coords.latitude, pos.coords.longitude];
+        refLabel = '내 현재 위치';
+        document.getElementById('refBox').value = '현재 위치';
+        updateRefVisuals();
+        renderMarkers(true);
+        showToast('현재 위치가 기준점으로 설정되었습니다.');
+      },
+      () => showToast('위치 권한을 허용해 주세요.'),
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const pickRefBtn = document.getElementById('pickRefBtn');
+  pickRefBtn.onclick = () => {
+    pickingRef = !pickingRef;
+    pickRefBtn.classList.toggle('active-pick', pickingRef);
+    showToast(pickingRef ? '지도에서 기준 위치를 터치하세요.' : '위치 선택이 취소되었습니다.');
+  };
+
+  map.on('click', (e) => {
+    if (!pickingRef) return;
+    pickingRef = false;
+    pickRefBtn.classList.remove('active-pick');
+    refPoint = [e.latlng.lat, e.latlng.lng];
+    refLabel = '지도 선택 위치';
+    document.getElementById('refBox').value = `선택 위치 (${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)})`;
+    updateRefVisuals();
+    renderMarkers(true);
+    showToast('기준 위치가 변경되었습니다.');
+  });
+
+  // 기준 위치 검색 자동완성
+  const refBox = document.getElementById('refBox');
+  const acRef = document.getElementById('acRef');
+  let acTimer = null;
+  let acItems = [];
+  refBox.addEventListener('input', () => {
+    const q = refBox.value.trim();
+    clearTimeout(acTimer);
+    if (q.length < 2) {
+      acRef.classList.remove('show');
+      return;
+    }
+    acTimer = setTimeout(async () => {
+      const res = await searchPlace(q, refPoint);
+      if (!res || !res.length) {
+        acRef.classList.remove('show');
+        return;
+      }
+      acItems = res.slice(0, 6);
+      acRef.innerHTML = acItems
+        .map((it, i) => `
+          <div class="ac-item" data-i="${i}">
+            <div class="nm">${escHtml(it.name)}</div>
+            <div class="ad">${escHtml(it.address)}</div>
+          </div>
+        `)
+        .join('');
+      acRef.classList.add('show');
+      acRef.querySelectorAll('.ac-item').forEach((el) => {
+        el.addEventListener('mousedown', (ev) => {
+          ev.preventDefault();
+          const chosen = acItems[Number(el.dataset.i)];
+          refPoint = [chosen.lat, chosen.lng];
+          refLabel = chosen.name;
+          refBox.value = chosen.name;
+          acRef.classList.remove('show');
+          updateRefVisuals();
+          if (radiusKm === 0) {
+            map.setView(refPoint, 13);
+            renderMarkers(false);
+          } else {
+            renderMarkers(true);
+          }
+          showToast(`기준 위치: ${chosen.name}`);
+        });
+      });
+    }, 280);
+  });
+  refBox.addEventListener('blur', () => setTimeout(() => acRef.classList.remove('show'), 180));
+
+  // ---- 크롬 앱 설치(PWA) 배너 지원 ----
+  let deferredPrompt = null;
+  const installBtn = document.getElementById('installBtn');
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    installBtn.style.display = 'inline-flex';
+  });
+  installBtn.onclick = async () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    await deferredPrompt.userChoice;
+    deferredPrompt = null;
+    installBtn.style.display = 'none';
+  };
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (isIos && !isStandalone) {
+    const iosBtn = document.getElementById('iosInstallHintBtn');
+    iosBtn.style.display = 'inline-flex';
+    iosBtn.onclick = () => alert('Safari 하단 공유 버튼(⬆️) → "홈 화면에 추가"를 누르면 앱처럼 설치됩니다.');
+  }
+
+  // ---- 데이터 구독 및 초기화 ----
+  loadKakao();
+  updateRefVisuals();
+  let firstFit = true;
+
+  SpotStore.subscribe((spots) => {
+    allSpots = spots;
+    renderMarkers(firstFit && spots.length > 0);
+    if (spots.length > 0) firstFit = false;
+  });
+
+  SpotStore.init().then(() => {
+    dataLoaded = true;
+    hideSplashIfReady();
+  });
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+})();
+</script>
+</body>
+</html>

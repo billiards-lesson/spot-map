@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0b6e4f" />
+<title>파일 업로드 · 장소 관리</title>
+<link rel="icon" href="icon-192.png" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  :root {
+    --green: #0b6e4f;
+    --green-bright: #10b981;
+    --bg: #0f1115;
+    --panel: #171a21;
+    --card: #1d222c;
+    --border: #2a3140;
+    --text: #eef2f6;
+    --muted: #9aa6b2;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Noto Sans KR", Roboto, sans-serif;
+    line-height: 1.5;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: rgba(15, 17, 21, 0.94);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+  }
+  .container {
+    max-width: 680px;
+    margin: 0 auto;
+    padding: 14px 12px 60px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px;
+  }
+  .card h2 {
+    margin: 0 0 6px;
+    font-size: 17px;
+    font-weight: 800;
+  }
+  .sub {
+    margin: 0 0 12px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .banner {
+    border-radius: 12px;
+    padding: 11px 13px;
+    font-size: 13px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .banner.cloud {
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(16, 185, 129, 0.4);
+    color: #a7f3d0;
+  }
+  .banner.local {
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    color: #fde68a;
+  }
+  label.fld {
+    display: block;
+    font-size: 13px;
+    font-weight: 700;
+    color: #cbd5e1;
+    margin: 10px 0 5px;
+  }
+  input, textarea, select {
+    width: 100%;
+    font-size: 15px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: #0e1117;
+    color: var(--text);
+    padding: 11px 12px;
+    font-family: inherit;
+  }
+  input:focus, textarea:focus {
+    outline: none;
+    border-color: var(--green-bright);
+  }
+  textarea {
+    resize: vertical;
+    min-height: 170px;
+    line-height: 1.65;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    position: relative;
+  }
+  button, .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: 10px;
+    border: none;
+    background: var(--green);
+    color: #fff;
+    font-weight: 700;
+    font-size: 14px;
+    padding: 11px 14px;
+    cursor: pointer;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  button.ghost, .btn.ghost {
+    background: #222834;
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  button.danger {
+    background: #7f1d1d;
+    color: #fecaca;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .dropzone {
+    display: block;
+    border: 2px dashed #364155;
+    border-radius: 14px;
+    padding: 20px 14px;
+    text-align: center;
+    background: #12161e;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .dropzone:hover, .dropzone.drag {
+    border-color: var(--green-bright);
+    background: #14221d;
+  }
+  .dropzone input[type="file"] { display: none; }
+  .progress-wrap {
+    margin-top: 12px;
+    display: none;
+  }
+  .progress-bar {
+    height: 10px;
+    border-radius: 999px;
+    background: #222834;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--green-bright);
+    transition: width 0.2s;
+  }
+  .preview-box {
+    margin-top: 12px;
+    background: #11151d;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    display: none;
+  }
+  .ac-results {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 400;
+    background: #0e1117;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    max-height: 220px;
+    overflow-y: auto;
+    display: none;
+    box-shadow: 0 12px 28px rgba(0,0,0,0.65);
+  }
+  .ac-results.show { display: block; }
+  .ac-item {
+    padding: 10px 12px;
+    border-bottom: 1px solid #1e2430;
+    cursor: pointer;
+  }
+  .ac-item:last-child { border-bottom: none; }
+  .ac-item:hover { background: #1a2332; }
+  .ac-item .nm { font-size: 14px; font-weight: 700; }
+  .ac-item .ad { font-size: 12px; color: var(--muted); }
+  #miniMap {
+    height: 200px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    margin-top: 10px;
+    z-index: 1;
+  }
+  .spot-row {
+    padding: 12px 0;
+    border-bottom: 1px solid #232936;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .spot-row:last-child { border-bottom: none; }
+  .spot-row .ttl { font-weight: 700; font-size: 15px; }
+  .spot-row .adr { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .spot-row .mem {
+    font-size: 13px;
+    color: #cbd5e1;
+    margin-top: 4px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .spot-row .acts {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .spot-row .acts button {
+    padding: 7px 10px;
+    font-size: 12.5px;
+  }
+  dialog {
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    max-width: 440px;
+    width: 92%;
+    padding: 18px;
+  }
+  dialog::backdrop { background: rgba(0,0,0,0.65); }
+  .pin-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    background: rgba(10, 12, 16, 0.96);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .pin-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 22px;
+    width: 100%;
+    max-width: 340px;
+    text-align: center;
+  }
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    z-index: 2000;
+    background: rgba(15, 23, 42, 0.96);
+    border: 1px solid var(--border);
+    color: #fff;
+    padding: 10px 18px;
+    border-radius: 999px;
+    font-size: 13.5px;
+    font-weight: 700;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<div class="pin-overlay" id="pinGate" style="display:none;">
+  <div class="pin-box">
+    <h2 style="margin:0 0 6px;">🔒 관리자 확인</h2>
+    <p class="sub">공용 지도 데이터를 업로드/수정하려면 비밀번호를 입력하세요.</p>
+    <input id="pinInput" type="password" inputmode="numeric" placeholder="비밀번호 (기본: 0000)" style="text-align:center;font-size:18px;letter-spacing:4px;" />
+    <div class="row" style="margin-top:12px;">
+      <a href="index.html" class="btn ghost" style="flex:1;">지도로 돌아가기</a>
+      <button id="pinSubmit" style="flex:1;">확인</button>
+    </div>
+  </div>
+</div>
+
+<header>
+  <a href="index.html" class="btn ghost" style="padding:8px 12px;font-size:13px;">← 지도 보기</a>
+  <h1>📤 모바일 파일 업로드 · 관리</h1>
+  <button class="ghost" id="openCfgBtn" style="padding:8px 10px;font-size:13px;">⚙️ 연동</button>
+</header>
+
+<div class="container">
+  <div id="modeBanner" class="banner local">
+    <span id="modeText">연결 상태 확인 중...</span>
+    <button class="ghost" id="bannerCfgBtn" style="padding:6px 10px;font-size:12px;">공용 DB 설정</button>
+  </div>
+
+  <!-- 1. 엑셀 / CSV / JSON 일괄 업로드 -->
+  <section class="card">
+    <h2>1. 엑셀·CSV 파일 일괄 업로드</h2>
+    <p class="sub">모바일이나 PC에서 <b>이름 · 주소 · 내용</b>이 담긴 엑셀(.xlsx)이나 CSV 파일을 올리면 자동으로 주소를 좌표로 변환해 지도에 띄웁니다.</p>
+
+    <div class="row" style="margin-bottom:10px;flex-wrap:wrap;">
+      <button class="ghost" id="dlSampleXlsx" style="flex:1;font-size:13px;">📥 엑셀 샘플 양식</button>
+      <button class="ghost" id="dlSampleCsv" style="flex:1;font-size:13px;">📥 CSV 샘플 양식</button>
+    </div>
+
+    <label class="dropzone" id="dropzone">
+      <input type="file" id="fileInput" accept=".xlsx,.xls,.csv,.json" />
+      <div style="font-size:28px;margin-bottom:6px;">📄</div>
+      <div style="font-weight:800;font-size:15px;">여기를 눌러 파일 선택 (모바일 지원)</div>
+      <div class="sub" style="margin:4px 0 0;">.xlsx, .xls, .csv, .json 파일 지원</div>
+    </label>
+
+    <div class="preview-box" id="uploadPreview">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <b id="previewSummary">0개 읽음</b>
+        <select id="uploadMode" style="width:auto;padding:7px 10px;font-size:13px;">
+          <option value="merge">기존 장소에 추가하기</option>
+          <option value="replace">기존 목록 지우고 새로 덮어쓰기</option>
+        </select>
+      </div>
+      <div id="previewSample" style="font-size:12.5px;color:#cbd5e1;margin-top:8px;max-height:130px;overflow-y:auto;"></div>
+      <div class="row" style="margin-top:10px;">
+        <button class="ghost" id="cancelUploadBtn" style="flex:1;">취소</button>
+        <button id="startGeocodeBtn" style="flex:2;">🗺️ 좌표 변환 후 공용 지도에 저장</button>
+      </div>
+    </div>
+
+    <div class="progress-wrap" id="progressWrap">
+      <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px;">
+        <span id="progressLabel">변환 준비 중...</span>
+        <span id="progressPct">0%</span>
+      </div>
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+    </div>
+
+    <div id="failReport" style="display:none;margin-top:10px;font-size:12.5px;color:#fda4af;background:#2a1215;padding:10px;border-radius:10px;"></div>
+  </section>
+
+  <!-- 2. 모바일 개별 장소 직접 등록 / 수정 -->
+  <section class="card" id="formCard">
+    <h2 id="formHeading">2. 개별 장소 직접 등록</h2>
+    <p class="sub">주소만 입력해 위치를 잡고, 반페이지 이상의 긴 내용도 편하게 작성할 수 있습니다.</p>
+
+    <label class="fld" for="fTitle">장소 이름 / 제목 *</label>
+    <input id="fTitle" placeholder="예: 남산 현장 A구역" />
+
+    <label class="fld" for="fAddr">주소 / 위치 검색 *</label>
+    <div class="row">
+      <input id="fAddr" placeholder="주소 입력 (예: 서울 중구 세종대로 110)" autocomplete="off" />
+      <button class="ghost" id="fFindBtn" type="button">위치 찾기</button>
+      <div class="ac-results" id="acForm"></div>
+    </div>
+
+    <div id="miniMap"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:12px;color:var(--muted);">
+      <span id="coordText">지도를 터치하거나 주소 검색으로 핀 위치를 잡으세요.</span>
+    </div>
+
+    <label class="fld" for="fMemo">상세 내용 (메모) <span id="memoLen" style="font-weight:400;color:var(--muted);">0자</span></label>
+    <textarea id="fMemo" placeholder="반페이지 분량의 자세한 설명, 특이사항, 안내 문구 등을 자유롭게 입력하세요."></textarea>
+
+    <div class="row" style="margin-top:12px;">
+      <button class="ghost" id="fResetBtn" type="button" style="flex:1;">초기화</button>
+      <button id="fSaveBtn" type="button" style="flex:2;">💾 저장하고 지도에 반영</button>
+    </div>
+  </section>
+
+  <!-- 3. 등록된 장소 목록 관리 -->
+  <section class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <h2 style="margin:0;">3. 등록된 장소 (<span id="listCount">0</span>개)</h2>
+      <button class="ghost" id="exportJsonBtn" style="padding:7px 11px;font-size:12.5px;">💾 JSON 백업</button>
+    </div>
+    <input id="manageFilter" placeholder="저장된 장소 검색..." style="margin-bottom:8px;" />
+    <div id="manageList"></div>
+  </section>
+</div>
+
+<!-- 공용 DB(Firebase) 설정 모달 -->
+<dialog id="cfgDlg">
+  <h3 style="margin:0 0 8px;">🔥 공용 실시간 DB (Firebase) 설정</h3>
+  <p class="sub" style="margin-bottom:10px;">
+    모바일에서 업로드한 내용을 <b>모든 공용 사용자</b>가 실시간으로 보려면 Firebase 웹 설정(JSON)을 연결하세요.<br/>
+    (영구 적용하려면 프로젝트의 <code>firebase-config.js</code>에 넣거나, 이 기기에서 테스트하려면 아래에 붙여넣으세요.)
+  </p>
+  <textarea id="fbJsonInput" rows="6" style="min-height:120px;font-size:12.5px;" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
+  <div class="row" style="margin-top:12px;">
+    <button class="ghost" id="cfgClose" style="flex:1;">닫기</button>
+    <button class="danger" id="cfgClear" style="flex:1;">초기화</button>
+    <button id="cfgSave" style="flex:1.4;">저장 후 새로고침</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="firebase-config.js"></script>
+<script src="shared.js"></script>
+<script>
+(function () {
+  const { getConfig, escHtml, loadKakao, searchPlace, geocodeAddress, SpotStore } = window.SpotShared;
+  const cfg = getConfig();
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._tm);
+    t._tm = setTimeout(() => t.classList.remove('show'), 2500);
+  }
+
+  // ---- 관리자 PIN 확인 ----
+  const pinGate = document.getElementById('pinGate');
+  if (cfg.adminPin && sessionStorage.getItem('spotmap_pin_ok') !== cfg.adminPin) {
+    pinGate.style.display = 'flex';
+    const checkPin = () => {
+      const val = document.getElementById('pinInput').value.trim();
+      if (val === cfg.adminPin) {
+        sessionStorage.setItem('spotmap_pin_ok', cfg.adminPin);
+        pinGate.style.display = 'none';
+      } else {
+        showToast('비밀번호가 일치하지 않습니다.');
+      }
+    };
+    document.getElementById('pinSubmit').onclick = checkPin;
+    document.getElementById('pinInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') checkPin();
+    });
+  }
+
+  // ---- 미니 지도 (개별 등록/수정용) ----
+  const miniMap = L.map('miniMap').setView([37.5512, 126.9882], 12);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap'
+  }).addTo(miniMap);
+  let formPin = null;
+  let formLat = null;
+  let formLng = null;
+  let editingId = null;
+
+  function setFormCoord(lat, lng, move = true) {
+    formLat = Number(lat);
+    formLng = Number(lng);
+    if (formPin) miniMap.removeLayer(formPin);
+    formPin = L.marker([formLat, formLng], { draggable: true }).addTo(miniMap);
+    formPin.on('dragend', () => {
+      const p = formPin.getLatLng();
+      formLat = p.lat;
+      formLng = p.lng;
+      document.getElementById('coordText').textContent = `확정 좌표: ${formLat.toFixed(5)}, ${formLng.toFixed(5)} (드래그 조정 가능)`;
+    });
+    document.getElementById('coordText').textContent = `확정 좌표: ${formLat.toFixed(5)}, ${formLng.toFixed(5)} (지도 터치/드래그 조정 가능)`;
+    if (move) miniMap.setView([formLat, formLng], 15);
+  }
+
+  miniMap.on('click', (e) => setFormCoord(e.latlng.lat, e.latlng.lng, false));
+
+  // ---- 주소 검색 자동완성 & 위치 찾기 ----
+  const fAddr = document.getElementById('fAddr');
+  const acForm = document.getElementById('acForm');
+  let acTimer = null;
+  let acItems = [];
+  fAddr.addEventListener('input', () => {
+    const q = fAddr.value.trim();
+    clearTimeout(acTimer);
+    if (q.length < 2) { acForm.classList.remove('show'); return; }
+    acTimer = setTimeout(async () => {
+      const res = await searchPlace(q, null);
+      if (!res || !res.length) { acForm.classList.remove('show'); return; }
+      acItems = res.slice(0, 6);
+      acForm.innerHTML = acItems
+        .map((it, i) => `<div class="ac-item" data-i="${i}"><div class="nm">${escHtml(it.name)}</div><div class="ad">${escHtml(it.address)}</div></div>`)
+        .join('');
+      acForm.classList.add('show');
+      acForm.querySelectorAll('.ac-item').forEach((el) => {
+        el.addEventListener('mousedown', (ev) => {
+          ev.preventDefault();
+          const chosen = acItems[Number(el.dataset.i)];
+          fAddr.value = chosen.address || chosen.name;
+          if (!document.getElementById('fTitle').value.trim()) {
+            document.getElementById('fTitle').value = chosen.name;
+          }
+          setFormCoord(chosen.lat, chosen.lng, true);
+          acForm.classList.remove('show');
+        });
+      });
+    }, 300);
+  });
+  fAddr.addEventListener('blur', () => setTimeout(() => acForm.classList.remove('show'), 180));
+
+  document.getElementById('fFindBtn').onclick = async () => {
+    const q = fAddr.value.trim();
+    if (!q) { showToast('주소를 먼저 입력해 주세요.'); return; }
+    showToast('주소를 지도에서 찾는 중...');
+    const hit = await geocodeAddress(q);
+    if (!hit) {
+      showToast('주소를 찾지 못했습니다. 지도를 직접 터치해 찍어주세요.');
+      return;
+    }
+    setFormCoord(hit.lat, hit.lng, true);
+    showToast('위치를 찾았습니다!');
+  };
+
+  const fMemo = document.getElementById('fMemo');
+  const memoLen = document.getElementById('memoLen');
+  fMemo.addEventListener('input', () => { memoLen.textContent = fMemo.value.length + '자'; });
+
+  function resetForm() {
+    editingId = null;
+    document.getElementById('formHeading').textContent = '2. 개별 장소 직접 등록';
+    document.getElementById('fTitle').value = '';
+    fAddr.value = '';
+    fMemo.value = '';
+    memoLen.textContent = '0자';
+    formLat = null;
+    formLng = null;
+    if (formPin) { miniMap.removeLayer(formPin); formPin = null; }
+    document.getElementById('coordText').textContent = '지도를 터치하거나 주소 검색으로 핀 위치를 잡으세요.';
+  }
+  document.getElementById('fResetBtn').onclick = resetForm;
+
+  document.getElementById('fSaveBtn').onclick = async () => {
+    const title = document.getElementById('fTitle').value.trim();
+    const address = fAddr.value.trim();
+    const memo = fMemo.value.trim();
+    if (!title) { showToast('장소 이름을 입력해 주세요.'); return; }
+    if (!address && (formLat === null || formLng === null)) {
+      showToast('주소 또는 지도 위치를 지정해 주세요.');
+      return;
+    }
+    if (formLat === null || formLng === null) {
+      showToast('주소를 좌표로 변환하는 중...');
+      const hit = await geocodeAddress(address);
+      if (!hit) {
+        showToast('주소를 찾지 못했습니다. [위치 찾기]나 지도 터치로 위치를 잡아주세요.');
+        return;
+      }
+      setFormCoord(hit.lat, hit.lng, true);
+    }
+
+    const btn = document.getElementById('fSaveBtn');
+    btn.disabled = true;
+    try {
+      if (editingId) {
+        await SpotStore.updateSpot(editingId, { title, address, memo, lat: formLat, lng: formLng });
+        showToast('수정 내용이 지도에 반영되었습니다!');
+      } else {
+        await SpotStore.addSpot({ title, address, memo, lat: formLat, lng: formLng });
+        showToast('새 장소가 지도에 추가되었습니다!');
+      }
+      resetForm();
+    } catch (e) {
+      console.error(e);
+      showToast('저장 중 오류가 발생했습니다: ' + (e.message || e));
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  function startEdit(spot) {
+    editingId = spot.id;
+    document.getElementById('formHeading').textContent = '2. 장소 수정 중: ' + spot.title;
+    document.getElementById('fTitle').value = spot.title || '';
+    fAddr.value = spot.address || '';
+    fMemo.value = spot.memo || '';
+    memoLen.textContent = fMemo.value.length + '자';
+    setFormCoord(spot.lat, spot.lng, true);
+    document.getElementById('formCard').scrollIntoView({ behavior: 'smooth' });
+  }
+
+  // ---- 샘플 양식 다운로드 ----
+  const sampleRows = [
+    { 이름: '남산 타워 미팅장소', 주소: '서울특별시 용산구 남산공원길 105', 내용: '여기에 반페이지 분량의 상세한 메모나 안내사항을 자유롭게 적어 넣으세요.' },
+    { 이름: '시청앞 지정 위치', 주소: '서울특별시 중구 세종대로 110', 내용: '주차 위치 및 담당자 참고사항 등을 길게 작성할 수 있습니다.' }
+  ];
+
+  document.getElementById('dlSampleXlsx').onclick = () => {
+    const ws = XLSX.utils.json_to_sheet(sampleRows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, '장소목록');
+    XLSX.writeFile(wb, '장소업로드_샘플양식.xlsx');
+  };
+
+  document.getElementById('dlSampleCsv').onclick = () => {
+    const header = '이름,주소,내용\n';
+    const body = sampleRows.map((r) => `"${r.이름}","${r.주소}","${r.내용}"`).join('\n');
+    const blob = new Blob(['\uFEFF' + header + body], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '장소업로드_샘플양식.csv';
+    a.click();
+  };
+
+  // ---- 파일 파싱 (엑셀 / CSV / JSON) ----
+  let parsedRows = [];
+  const fileInput = document.getElementById('fileInput');
+  const dropzone = document.getElementById('dropzone');
+  const uploadPreview = document.getElementById('uploadPreview');
+
+  function pickCol(row, candidates) {
+    const keys = Object.keys(row);
+    for (const c of candidates) {
+      const found = keys.find((k) => k.trim().toLowerCase() === c.toLowerCase());
+      if (found && row[found] !== undefined && String(row[found]).trim() !== '') {
+        return String(row[found]).trim();
+      }
+    }
+    for (const c of candidates) {
+      const found = keys.find((k) => k.trim().toLowerCase().includes(c.toLowerCase()));
+      if (found && row[found] !== undefined && String(row[found]).trim() !== '') {
+        return String(row[found]).trim();
+      }
+    }
+    return '';
+  }
+
+  function normalizeParsedRows(rawArray) {
+    return rawArray
+      .map((r, idx) => {
+        const title = pickCol(r, ['이름', '제목', '장소명', '장소', '상호', 'title', 'name']) || `장소 ${idx + 1}`;
+        const address = pickCol(r, ['주소', '도로명주소', '지번주소', '위치', 'address', 'addr']);
+        const memo = pickCol(r, ['내용', '메모', '설명', '상세내용', '비고', 'memo', 'content', 'desc', 'description']);
+        const latStr = pickCol(r, ['위도', 'lat', 'latitude']);
+        const lngStr = pickCol(r, ['경도', 'lng', 'lon', 'longitude']);
+        const lat = latStr ? parseFloat(latStr) : NaN;
+        const lng = lngStr ? parseFloat(lngStr) : NaN;
+        return { title, address, memo, lat: Number.isFinite(lat) ? lat : null, lng: Number.isFinite(lng) ? lng : null };
+      })
+      .filter((r) => r.address || (r.lat !== null && r.lng !== null));
+  }
+
+  async function handleFile(file) {
+    if (!file) return;
+    document.getElementById('failReport').style.display = 'none';
+    try {
+      let rawList = [];
+      if (file.name.toLowerCase().endsWith('.json')) {
+        const text = await file.text();
+        const json = JSON.parse(text);
+        rawList = Array.isArray(json) ? json : [];
+      } else {
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, { type: 'array' });
+        const firstSheet = wb.Sheets[wb.SheetNames[0]];
+        rawList = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+      }
+      parsedRows = normalizeParsedRows(rawList);
+      if (!parsedRows.length) {
+        showToast('주소 또는 좌표가 포함된 행을 찾지 못했습니다.');
+        return;
+      }
+      document.getElementById('previewSummary').textContent = `${file.name} · 총 ${parsedRows.length}개 인식됨`;
+      document.getElementById('previewSample').innerHTML = parsedRows
+        .slice(0, 5)
+        .map((r, i) => `<div>${i + 1}. <b>${escHtml(r.title)}</b> — ${escHtml(r.address || `${r.lat}, ${r.lng}`)}</div>`)
+        .join('') + (parsedRows.length > 5 ? `<div style="color:#9aa6b2;margin-top:4px;">...외 ${parsedRows.length - 5}개</div>` : '');
+      uploadPreview.style.display = 'block';
+    } catch (e) {
+      console.error(e);
+      showToast('파일을 읽을 수 없습니다: ' + (e.message || '형식 오류'));
+    }
+  }
+
+  fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
+  dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('drag'); });
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag'));
+  dropzone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropzone.classList.remove('drag');
+    if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+  });
+
+  document.getElementById('cancelUploadBtn').onclick = () => {
+    parsedRows = [];
+    fileInput.value = '';
+    uploadPreview.style.display = 'none';
+  };
+
+  document.getElementById('startGeocodeBtn').onclick = async () => {
+    if (!parsedRows.length) return;
+    const btn = document.getElementById('startGeocodeBtn');
+    const progWrap = document.getElementById('progressWrap');
+    const progLabel = document.getElementById('progressLabel');
+    const progPct = document.getElementById('progressPct');
+    const progFill = document.getElementById('progressFill');
+    const failBox = document.getElementById('failReport');
+
+    btn.disabled = true;
+    progWrap.style.display = 'block';
+    failBox.style.display = 'none';
+
+    const kakaoOk = await loadKakao();
+    const delayMs = kakaoOk ? 70 : 1050;
+    const readySpots = [];
+    const failed = [];
+
+    for (let i = 0; i < parsedRows.length; i++) {
+      const row = parsedRows[i];
+      const pct = Math.round(((i + 1) / parsedRows.length) * 100);
+      progLabel.textContent = `주소 좌표 변환 중 (${i + 1} / ${parsedRows.length}): ${row.title}`;
+      progPct.textContent = pct + '%';
+      progFill.style.width = pct + '%';
+
+      if (row.lat !== null && row.lng !== null) {
+        readySpots.push(row);
+      } else {
+        const hit = await geocodeAddress(row.address);
+        if (hit) {
+          readySpots.push({ ...row, lat: hit.lat, lng: hit.lng });
+        } else {
+          failed.push(row);
+        }
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+    }
+
+    if (readySpots.length) {
+      progLabel.textContent = `공용 지도에 ${readySpots.length}개 저장 중...`;
+      const replaceAll = document.getElementById('uploadMode').value === 'replace';
+      await SpotStore.saveBatch(readySpots, replaceAll);
+      showToast(`${readySpots.length}개 장소가 지도에 반영되었습니다!`);
+    }
+
+    if (failed.length) {
+      failBox.style.display = 'block';
+      failBox.innerHTML = `<b>⚠️ 주소를 찾지 못한 ${failed.length}개 항목:</b><br/>` +
+        failed.map((f) => `• ${escHtml(f.title)} (${escHtml(f.address)})`).join('<br/>');
+    }
+
+    btn.disabled = false;
+    uploadPreview.style.display = 'none';
+    fileInput.value = '';
+    parsedRows = [];
+  };
+
+  // ---- 저장된 목록 렌더링 & 백업 ----
+  let currentSpots = [];
+  function renderManageList() {
+    const q = document.getElementById('manageFilter').value.trim().toLowerCase();
+    const filtered = currentSpots.filter((s) => {
+      if (!q) return true;
+      return `${s.title} ${s.address} ${s.memo}`.toLowerCase().includes(q);
+    });
+    document.getElementById('listCount').textContent = currentSpots.length;
+    const box = document.getElementById('manageList');
+    if (!filtered.length) {
+      box.innerHTML = '<div style="padding:18px 0;text-align:center;color:#9aa6b2;">표시할 장소가 없습니다.</div>';
+      return;
+    }
+    box.innerHTML = filtered
+      .map((s) => `
+        <div class="spot-row">
+          <div style="min-width:0;flex:1;">
+            <div class="ttl">${escHtml(s.title)}</div>
+            <div class="adr">${escHtml(s.address || `${s.lat}, ${s.lng}`)}</div>
+            ${s.memo ? `<div class="mem">${escHtml(s.memo)}</div>` : ''}
+          </div>
+          <div class="acts">
+            <button class="ghost" data-edit="${escHtml(s.id)}">수정</button>
+            <button class="danger" data-del="${escHtml(s.id)}">삭제</button>
+          </div>
+        </div>
+      `)
+      .join('');
+
+    box.querySelectorAll('[data-edit]').forEach((b) => {
+      b.onclick = () => {
+        const sp = currentSpots.find((x) => x.id === b.dataset.edit);
+        if (sp) startEdit(sp);
+      };
+    });
+    box.querySelectorAll('[data-del]').forEach((b) => {
+      b.onclick = async () => {
+        if (!confirm('이 장소를 삭제할까요?')) return;
+        await SpotStore.deleteSpot(b.dataset.del);
+        showToast('삭제되었습니다.');
+      };
+    });
+  }
+
+  document.getElementById('manageFilter').addEventListener('input', renderManageList);
+  document.getElementById('exportJsonBtn').onclick = () => {
+    const blob = new Blob([JSON.stringify(currentSpots, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'spots_backup.json';
+    a.click();
+  };
+
+  // ---- 공용 DB 설정 모달 ----
+  const cfgDlg = document.getElementById('cfgDlg');
+  const openCfg = () => {
+    document.getElementById('fbJsonInput').value = JSON.stringify(getConfig().firebase, null, 2);
+    cfgDlg.showModal();
+  };
+  document.getElementById('openCfgBtn').onclick = openCfg;
+  document.getElementById('bannerCfgBtn').onclick = openCfg;
+  document.getElementById('cfgClose').onclick = () => cfgDlg.close();
+  document.getElementById('cfgClear').onclick = () => {
+    SpotStore.clearFirebaseOverride();
+    location.reload();
+  };
+  document.getElementById('cfgSave').onclick = () => {
+    try {
+      const txt = document.getElementById('fbJsonInput').value.trim();
+      const parsed = JSON.parse(txt);
+      if (!parsed.apiKey || !parsed.projectId) {
+        showToast('apiKey와 projectId가 포함된 JSON을 입력해 주세요.');
+        return;
+      }
+      SpotStore.saveFirebaseOverride(parsed);
+      location.reload();
+    } catch (_) {
+      showToast('올바른 JSON 형식이 아닙니다.');
+    }
+  };
+
+  // ---- 초기화 & ?edit= 처리 ----
+  loadKakao();
+  SpotStore.subscribe((spots, meta) => {
+    currentSpots = spots;
+    const banner = document.getElementById('modeBanner');
+    const txt = document.getElementById('modeText');
+    if (meta.mode === 'firebase') {
+      banner.className = 'banner cloud';
+      txt.innerHTML = '🟢 <b>공용 실시간 DB 연결됨</b> — 업로드 즉시 모든 사용자에게 공유됩니다.';
+    } else {
+      banner.className = 'banner local';
+      txt.innerHTML = '🟡 <b>로컬 미리보기 모드</b> — 현재 기기에서만 저장됩니다. 공용 공유를 위해 Firebase 설정을 연결하세요.';
+    }
+    renderManageList();
+  });
+
+  SpotStore.init().then(() => {
+    const params = new URLSearchParams(location.search);
+    const editId = params.get('edit');
+    if (editId) {
+      const target = currentSpots.find((x) => x.id === editId);
+      if (target) startEdit(target);
+    }
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,128 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: spots
+    // Document ID: auto-generated spotId
+    // Fields:
+    //   - title: string (required, length 1..120) - Spot display title
+    //   - address: string (required, length 0..300) - Street or lot address
+    //   - memo: string (required, length 0..10000) - Detailed spot description
+    //   - lat: number (required, int or float, -90.0 <= lat <= 90.0) - Latitude
+    //   - lng: number (required, int or float, -180.0 <= lng <= 180.0) - Longitude
+    //   - category: string (required, length 0..50) - Category label
+    //   - createdAt: number (required, int or float > 0, immutable on update) - Epoch ms
+    //   - updatedAt: number (required, int or float > 0) - Last updated epoch ms
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is authenticated via Firebase Auth.
+    // Not currently enforced on writes because the static PWA uses a client-side
+    // PIN without Firebase user accounts; require this once Firebase Auth is added.
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Validate that the document contains all required fields
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields (blocks extra fields)
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Validate that a value is a string with length within [minLen, maxLen]
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Validate that a value is a number (int or float) within [minVal, maxVal]
+    // Comparisons with NaN or +/-Infinity outside bounds evaluate to false.
+    function isValidRangeNumber(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    // Validate that a value is a positive number (int or float > 0)
+    function isPositiveNumber(val) {
+      return val is number && val > 0;
+    }
+
+    // Validate that specified immutable fields are unchanged on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators (Applied to BOTH create and update)
+    // ===============================================================
+
+    function isValidSpot(data) {
+      let allowedFields = [
+        'title',
+        'address',
+        'memo',
+        'lat',
+        'lng',
+        'category',
+        'createdAt',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedFields) &&
+             hasRequiredFields(data, allowedFields) &&
+             isValidString(data.title, 1, 120) &&
+             isValidString(data.address, 0, 300) &&
+             isValidString(data.memo, 0, 10000) &&
+             isValidRangeNumber(data.lat, -90.0, 90.0) &&
+             isValidRangeNumber(data.lng, -180.0, 180.0) &&
+             isValidString(data.category, 0, 50) &&
+             isPositiveNumber(data.createdAt) &&
+             isPositiveNumber(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Shared public-view spots collection (`spots/{spotId}`)
+    //
+    // PROTOTYPE SECURITY NOTE:
+    //   - `allow read: if true;` allows anyone with the shared map URL to view pins
+    //     without signing in (`onSnapshot` ordered by `createdAt`, `getDocs`).
+    //   - `create`, `update`, and `delete` enforce strict schema, type, size,
+    //     coordinate bounds, and `createdAt` immutability, but do NOT require
+    //     `isAuthenticated()` yet because the current static client (`shared.js`)
+    //     does not initialize Firebase Auth (it uses a client-side PIN in `upload.html`).
+    //   - Because Firebase web config is public in client code, a determined attacker
+    //     could bypass the client-side PIN and write/delete `spots` directly via the
+    //     Firestore API. Before broad public sharing, add Firebase Auth (e.g., Admin
+    //     sign-in / Custom Claims + App Check) and gate writes with `isAuthenticated()`
+    //     or admin role checks.
+    match /spots/{spotId} {
+      allow read: if true;
+      allow create: if isValidSpot(request.resource.data);
+      allow update: if isValidSpot(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if true;
+    }
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+    // Deny all reads and writes on every other collection and subcollection
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
