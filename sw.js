@@ -1,4 +1,4 @@
-const CACHE = 'spot-map-v1';
+const CACHE = 'spot-map-v2';
 const ASSETS = [
   './',
   './index.html',

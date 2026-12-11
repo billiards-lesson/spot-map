@@ -616,6 +616,8 @@
   let refMarker = null;
   let radiusCircle = null;
   let allSpots = [];
+  let userChangedRef = false;
+  let hasGpsFix = false;
 
   function updateRefVisuals() {
     if (refMarker) map.removeLayer(refMarker);
@@ -809,25 +811,39 @@
   });
 
   // ---- 기준 위치 GPS & 지도 찍기 & 검색 자동완성 ----
-  document.getElementById('gpsBtn').onclick = () => {
+  function applyCurrentGps(silent = false) {
     if (!navigator.geolocation) {
-      showToast('이 브라우저에서 위치 기능을 지원하지 않습니다.');
+      if (!silent) showToast('이 브라우저에서 위치 기능을 지원하지 않습니다.');
       return;
     }
-    showToast('현재 위치를 확인하는 중...');
+    if (!silent) {
+      userChangedRef = true;
+      showToast('현재 위치를 확인하는 중...');
+    }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        if (silent && userChangedRef) return;
+        hasGpsFix = true;
         refPoint = [pos.coords.latitude, pos.coords.longitude];
         refLabel = '내 현재 위치';
         document.getElementById('refBox').value = '현재 위치';
         updateRefVisuals();
-        renderMarkers(true);
-        showToast('현재 위치가 기준점으로 설정되었습니다.');
+        if (radiusKm === 0) {
+          map.setView(refPoint, 13);
+          renderMarkers(false);
+        } else {
+          renderMarkers(true);
+        }
+        if (!silent) showToast('현재 위치가 기준점으로 설정되었습니다.');
       },
-      () => showToast('위치 권한을 허용해 주세요.'),
+      () => {
+        if (!silent) showToast('위치 권한을 허용해 주세요.');
+      },
       { enableHighAccuracy: true, timeout: 10000 }
     );
-  };
+  }
+
+  document.getElementById('gpsBtn').onclick = () => applyCurrentGps(false);
 
   const pickRefBtn = document.getElementById('pickRefBtn');
   pickRefBtn.onclick = () => {
@@ -839,6 +855,7 @@
   map.on('click', (e) => {
     if (!pickingRef) return;
     pickingRef = false;
+    userChangedRef = true;
     pickRefBtn.classList.remove('active-pick');
     refPoint = [e.latlng.lat, e.latlng.lng];
     refLabel = '지도 선택 위치';
@@ -880,6 +897,7 @@
         el.addEventListener('mousedown', (ev) => {
           ev.preventDefault();
           const chosen = acItems[Number(el.dataset.i)];
+          userChangedRef = true;
           refPoint = [chosen.lat, chosen.lng];
           refLabel = chosen.name;
           refBox.value = chosen.name;
@@ -924,11 +942,12 @@
   // ---- 데이터 구독 및 초기화 ----
   loadKakao();
   updateRefVisuals();
+  applyCurrentGps(true); // 앱 실행 시 기본으로 현재 위치 기준 자동 이동
   let firstFit = true;
 
   SpotStore.subscribe((spots) => {
     allSpots = spots;
-    renderMarkers(firstFit && spots.length > 0);
+    renderMarkers(firstFit && spots.length > 0 && !hasGpsFix && !userChangedRef);
     if (spots.length > 0) firstFit = false;
   });
 
